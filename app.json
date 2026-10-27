@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "AgriGuard",
+    "slug": "AgriGuard",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/agriguard-icon.png",
+    "scheme": "agriguard",
+    "userInterfaceStyle": "light",
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "package": "com.ave22.AgriGuard"
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/agriguard-icon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/agriguard-icon.png",
+          "backgroundColor": "#187A49",
+          "imageWidth": 200
+        }
+      ],
+      "expo-sqlite"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "ed6db9d1-912f-411b-8835-66be87329dee"
+      }
+    }
+  }
+}
