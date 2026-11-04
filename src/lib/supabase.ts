@@ -1,54 +1,37 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
+import { Platform } from "react-native";
 import "react-native-url-polyfill/auto";
 
-const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL!;
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
 
-console.log("SUPABASE URL:", url);
-console.log("SUPABASE KEY EXISTS:", !!key);
+// Web storage that safely handles server-side rendering
+const webStorage = {
+  getItem: async (storageKey: string) => {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(storageKey);
+  },
 
-if (!url || !key) {
-  throw new Error("Supabase environment variables are missing.");
-}
+  setItem: async (storageKey: string, value: string) => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(storageKey, value);
+  },
+
+  removeItem: async (storageKey: string) => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(storageKey);
+  },
+};
+
+// Use AsyncStorage on Android/iOS and localStorage on web
+const authStorage = Platform.OS === "web" ? webStorage : AsyncStorage;
 
 export const supabase = createClient(url, key, {
   auth: {
-    storage: AsyncStorage,
+    storage: authStorage,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
   },
 });
-
-// Activate manual bird repellent
-export const activateBirdRepellent = async (): Promise<boolean> => {
-  const { error } = await supabase
-    .from("bird_repellent_control")
-    .update({ manual_active: true })
-    .eq("id", 1);
-
-  if (error) {
-    console.error("Activate bird repellent error:", error.message);
-    return false;
-  }
-
-  console.log("Bird repellent activated");
-  return true;
-};
-
-// Disable manual bird repellent
-export const disableBirdRepellent = async (): Promise<boolean> => {
-  const { error } = await supabase
-    .from("bird_repellent_control")
-    .update({ manual_active: false })
-    .eq("id", 1);
-
-  if (error) {
-    console.error("Disable bird repellent error:", error.message);
-    return false;
-  }
-
-  console.log("Bird repellent disabled");
-  return true;
-};

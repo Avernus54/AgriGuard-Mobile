@@ -25,12 +25,12 @@ export async function registerForNotifications() {
   // Android notification channel
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(
-      'agriguard-alerts',
+      'agriguard-alerts-v2',
       {
         name: 'AgriGuard Alerts',
-        importance: Notifications.AndroidImportance.MAX,
+        importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
-        sound: 'null',
+        sound: 'default',
         enableVibrate: true,
         showBadge: true,
       }
@@ -128,11 +128,32 @@ export async function sendNotification(
 // =====================================================
 
 export async function sendBirdActivityNotification(
-  nodeNumber
+  deviceId,
+  confidence,
+  modelName = 'AI model'
+) {
+  const confidenceText = Number.isFinite(confidence)
+    ? ` (${Math.round(confidence * 100)}% confidence)`
+    : '';
+
+  await sendNotification(
+    '🐦 AI Bird Activity Detected',
+    `${modelName} detected bird activity at ${deviceId}${confidenceText}. Please check the field.`
+  );
+}
+
+
+// =====================================================
+// NEW SOIL READING
+// =====================================================
+
+export async function sendSoilReadingNotification(
+  deviceId,
+  moistureLevel
 ) {
   await sendNotification(
-    '🐦 Bird Activity Detected',
-    `Bird activity has been detected at Node ${nodeNumber}. Please check the field.`
+    '💧 New Soil Reading',
+    `${deviceId} reported ${moistureLevel}% soil moisture.`
   );
 }
 

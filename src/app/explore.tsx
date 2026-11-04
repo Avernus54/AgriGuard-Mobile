@@ -1,27 +1,86 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { ActivityItem, loadActivity } from '@/lib/agriguard-data';
+import { supabase } from '@/lib/supabase';
 
 export default function ActivityScreen() {
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const refreshActivity = useCallback(async () => {
+  const refreshActivity = useCallback(async (showRefreshIndicator = true) => {
+    if (showRefreshIndicator) {
+      setRefreshing(true);
+    }
+
     try {
       setActivityItems(await loadActivity());
       setConnectionError(null);
     } catch {
       setConnectionError('Activity data is currently unavailable.');
+    } finally {
+      if (showRefreshIndicator) {
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    const refreshTimeout = setTimeout(() => void refreshActivity(), 0);
+    const refreshTimeout = setTimeout(() => void refreshActivity(false), 0);
     return () => {
       clearTimeout(refreshTimeout);
+    };
+  }, [refreshActivity]);
+
+  useEffect(() => {
+    const soilChannel = supabase
+      .channel('soil-activity-feed')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'soil_moisture' },
+        () => void refreshActivity(false),
+      )
+      .subscribe();
+
+    const birdChannel = supabase
+      .channel('bird-and-repellent-activity-feed')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'bird_activity' },
+        () => void refreshActivity(false),
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'repellent_activity' },
+        () => void refreshActivity(false),
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(soilChannel);
+      supabase.removeChannel(birdChannel);
+    };
+  }, [refreshActivity]);
+
+  // Realtime updates immediately when enabled in Supabase. This fallback also
+  // picks up AI detections in projects where Realtime is not yet enabled.
+  useEffect(() => {
+    const refreshInterval = setInterval(
+      () => void refreshActivity(false),
+      30_000,
+    );
+
+    return () => {
+      clearInterval(refreshInterval);
     };
   }, [refreshActivity]);
 
@@ -29,7 +88,17 @@ export default function ActivityScreen() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refreshActivity()}
+              tintColor="#2A8A58"
+            />
+          }
+        >
           <Text style={styles.eyebrow}>AGRICULTURE MONITORING</Text>
           <Text style={styles.title}>Activity</Text>
           <Text style={styles.subtitle}>A clear record of your field’s latest updates.</Text>
@@ -37,15 +106,17 @@ export default function ActivityScreen() {
           <View style={styles.healthCard}>
             <View style={styles.healthIcon}><Text style={styles.healthIconText}>✓</Text></View>
             <View style={styles.healthCopy}>
-              <Text style={styles.healthTitle}>System health: Excellent</Text>
-              <Text style={styles.healthText}>All connected devices are reporting normally.</Text>
+              <Text style={styles.healthTitle}>Live field activity</Text>
+              <Text style={styles.healthText}>
+                Soil readings, AI bird detections, and repellent commands are shown here.
+              </Text>
             </View>
           </View>
 
           {connectionError && <Text style={styles.connectionNotice}>{connectionError}</Text>}
 
           <View style={styles.sectionRow}>
-            <Text style={styles.sectionTitle}>Today</Text>
+            <Text style={styles.sectionTitle}>Recent activity</Text>
             <Text style={styles.sectionCount}>{activityItems.length} updates</Text>
           </View>
 
@@ -70,7 +141,9 @@ export default function ActivityScreen() {
             {!connectionError && activityItems.length === 0 && (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyStateTitle}>No field activity yet</Text>
-                <Text style={styles.emptyStateText}>New readings and Raspberry Pi notifications will appear here.</Text>
+                <Text style={styles.emptyStateText}>
+                  New soil readings, AI bird detections, and repellent commands will appear here.
+                </Text>
               </View>
             )}
           </View>
@@ -78,7 +151,7 @@ export default function ActivityScreen() {
           <View style={styles.noteCard}>
             <Text style={styles.noteTitle}>About your activity log</Text>
             <Text style={styles.noteText}>
-              This log will show sensor readings and field notifications as they are added.
+              Pull down to refresh. New events also appear automatically while this screen is open.
             </Text>
           </View>
         </ScrollView>

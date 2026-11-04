@@ -11,12 +11,27 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.ave22.AgriGuard"
     },
+    "ios": {
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
     "web": {
       "output": "static",
       "favicon": "./assets/images/agriguard-icon.png"
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -25,11 +40,12 @@
           "imageWidth": 200
         }
       ],
+      "expo-notifications",
       "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": false
     },
     "extra": {
       "router": {},

@@ -1,4 +1,18 @@
-# Welcome to your Expo app 👋
+# AgriGuard
+
+AgriGuard is an Expo mobile app for soil monitoring, field activity, and bird
+repellent control. Its three primary areas are available from the bottom tab
+bar: **Overview**, **Activity**, and **Control**.
+
+## Raspberry Pi Wi-Fi setup
+
+The app includes a Wi-Fi provisioning flow at **Overview → Configure Raspberry
+Pi Wi-Fi**. The corresponding Raspberry Pi server and installation instructions
+are in [`raspberry-pi/README.md`](raspberry-pi/README.md). Set
+`EXPO_PUBLIC_PI_SETUP_TOKEN` in `.env` to the same pairing token configured on
+the Pi before building the app.
+
+# Expo app setup
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 

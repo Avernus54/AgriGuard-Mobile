@@ -140,8 +140,8 @@ export default function ControlScreen() {
           <View style={styles.securityNotice}>
             <Text style={styles.demoIcon}>i</Text>
             <Text style={styles.demoText}>
-              For safety, manual commands are kept local until the field device
-              connection is configured.
+              Manual commands are saved to Supabase. Once activity logging is
+              enabled, each command also appears in the Activity feed.
             </Text>
           </View>
 
