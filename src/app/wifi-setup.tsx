@@ -1,60 +1,71 @@
+import { Stack } from "expo-router";
 import { useState } from "react";
+
 import {
-    ActivityIndicator,
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
-import { checkPiStatus, connectPiWifi } from "@/services/raspberryPi";
+
+import { checkPiStatus, connectPiWifi } from "../services/raspberryPi";
 
 export default function WifiSetupScreen() {
   const [ssid, setSsid] = useState("");
   const [password, setPassword] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [status, setStatus] = useState("Not checked");
-  const [networkDetails, setNetworkDetails] = useState("Setup address: 10.42.0.1");
 
+  const [status, setStatus] = useState("Not checked");
+
+  // CHECK RASPBERRY PI CONNECTION
   const checkConnection = async () => {
     setChecking(true);
 
     try {
       const result = await checkPiStatus();
 
-      const connectionStatus = result.wifi_connected ? "Connected" : "Not connected";
-      setStatus(connectionStatus);
-      setNetworkDetails(
-        result.wifi_connected
-          ? `${result.ssid || "Wi-Fi"}${result.ip_address ? ` · ${result.ip_address}` : ""}`
-          : "Connected to the AgriGuard-Setup hotspot",
-      );
+      console.log("RASPBERRY PI RESPONSE:", result);
+
+      setStatus(result.wifi_connected ? "Connected" : "Not connected");
 
       Alert.alert(
         "Raspberry Pi",
-        result.wifi_connected
-          ? `Connected! IP: ${result.ip_address || "Unavailable"}`
-          : "Raspberry Pi is not connected to Wi-Fi.",
+        `Server reachable!\n\nWi-Fi: ${
+          result.wifi_connected ? "Connected" : "Not connected"
+        }\nIP Address: ${result.ip_address || "Unavailable"}`,
       );
     } catch (error) {
+      console.log("RASPBERRY PI ERROR:", error);
+
       setStatus("Unavailable");
+
       Alert.alert(
         "Connection Error",
-        error instanceof Error
-          ? error.message
-          : "Cannot reach Raspberry Pi. Check your AgriGuard-Setup connection.",
+        error instanceof Error ? error.message : String(error),
       );
     } finally {
       setChecking(false);
     }
   };
 
+  // CONNECT RASPBERRY PI TO NEW WIFI
   const handleConnect = async () => {
     if (!ssid.trim()) {
       Alert.alert("Missing Information", "Enter a Wi-Fi name.");
+      return;
+    }
+
+    if (password.length > 0 && password.length < 8) {
+      Alert.alert(
+        "Invalid Password",
+        "Wi-Fi password must contain at least 8 characters.",
+      );
       return;
     }
 
@@ -64,22 +75,20 @@ export default function WifiSetupScreen() {
     try {
       const result = await connectPiWifi(ssid.trim(), password);
 
-      setStatus("Joining network");
-      setNetworkDetails("The Raspberry Pi is leaving the setup hotspot.");
+      setStatus("Connected");
 
       Alert.alert(
         "AgriGuard",
-        result.message ||
-          "Wi-Fi details were received. The Raspberry Pi is now joining the network.",
+        result.message || "Wi-Fi connection request sent successfully.",
       );
     } catch (error) {
-      setStatus("Connection not confirmed");
+      console.log("WIFI CONFIGURATION ERROR:", error);
+
+      setStatus("Connection needs verification");
 
       Alert.alert(
-        "Wi-Fi not updated",
-        error instanceof Error
-          ? error.message
-          : "The Raspberry Pi could not accept the Wi-Fi details.",
+        "Wi-Fi Configuration",
+        error instanceof Error ? error.message : String(error),
       );
     } finally {
       setLoading(false);
@@ -88,21 +97,32 @@ export default function WifiSetupScreen() {
   };
 
   return (
+    <>
+      <Stack.Screen
+        options={{
+          title: "Wi-Fi Configuration",
+        }}
+      />
+
       <ScrollView contentContainerStyle={styles.container}>
+        {/* HEADER */}
         <View style={styles.header}>
           <Text style={styles.brand}>AgriGuard</Text>
+
           <Text style={styles.title}>Raspberry Pi Setup</Text>
+
           <Text style={styles.subtitle}>
             Connect your AgriGuard base station to any Wi-Fi network.
           </Text>
         </View>
 
+        {/* RASPBERRY PI STATUS */}
         <View style={styles.statusCard}>
           <Text style={styles.label}>Raspberry Pi Connection</Text>
 
           <Text style={styles.status}>{status}</Text>
 
-          <Text style={styles.ip}>{networkDetails}</Text>
+          <Text style={styles.ip}>Setup address: 10.42.0.1</Text>
 
           <Pressable
             style={styles.secondaryButton}
@@ -117,6 +137,7 @@ export default function WifiSetupScreen() {
           </Pressable>
         </View>
 
+        {/* WIFI FORM */}
         <View style={styles.form}>
           <Text style={styles.label}>Wi-Fi Network Name</Text>
 
@@ -138,8 +159,10 @@ export default function WifiSetupScreen() {
             onChangeText={setPassword}
             secureTextEntry
             autoCapitalize="none"
+            autoCorrect={false}
           />
 
+          {/* CONNECT BUTTON */}
           <Pressable
             style={[styles.primaryButton, loading && styles.disabled]}
             onPress={handleConnect}
@@ -158,57 +181,69 @@ export default function WifiSetupScreen() {
           </Text>
         </View>
       </ScrollView>
+    </>
   );
 }
 
+// STYLES
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 22,
     backgroundColor: "#F7F9F7",
   },
+
   header: {
     marginBottom: 25,
   },
+
   brand: {
     fontSize: 26,
     fontWeight: "bold",
     color: "#216B43",
   },
+
   title: {
     fontSize: 22,
     fontWeight: "bold",
     color: "#222",
     marginTop: 20,
   },
+
   subtitle: {
     color: "#777",
     marginTop: 8,
     lineHeight: 21,
   },
+
   statusCard: {
     backgroundColor: "#E7F4EA",
     borderRadius: 14,
     padding: 18,
     marginBottom: 25,
   },
+
   label: {
     fontWeight: "600",
     color: "#333",
     marginBottom: 10,
   },
+
   status: {
     color: "#216B43",
     fontWeight: "bold",
     fontSize: 18,
   },
+
   ip: {
     color: "#777",
     marginTop: 6,
   },
+
   form: {
     gap: 12,
   },
+
   input: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
@@ -219,6 +254,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     color: "#222",
   },
+
   primaryButton: {
     backgroundColor: "#216B43",
     padding: 17,
@@ -226,11 +262,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 10,
   },
+
   primaryText: {
     color: "#FFFFFF",
     fontWeight: "bold",
     fontSize: 16,
   },
+
   secondaryButton: {
     borderWidth: 1,
     borderColor: "#216B43",
@@ -239,13 +277,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 14,
   },
+
   secondaryText: {
     color: "#216B43",
     fontWeight: "600",
   },
+
   disabled: {
     opacity: 0.6,
   },
+
   note: {
     textAlign: "center",
     fontSize: 12,

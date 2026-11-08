@@ -1,83 +1,50 @@
-const DEFAULT_PI_URL = "http://10.42.0.1:5000";
-const REQUEST_TIMEOUT_MS = 12_000;
+const PI_URL = "http://10.42.0.1:5000";
 
-export type PiStatus = {
-  success?: boolean;
-  wifi_connected?: boolean;
-  ssid?: string | null;
-  ip_address?: string | null;
-  message?: string;
-};
+// Must match SETUP_TOKEN in provision_server.py.
+// Replace this placeholder with your newly generated token.
+const SETUP_TOKEN = "YOUR_NEW_TOKEN";
 
-export type PiWifiConnection = {
-  success?: boolean;
-  accepted?: boolean;
-  message?: string;
-};
+async function piRequest(path: string, options: RequestInit = {}) {
+  const response = await fetch(`${PI_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Setup-Token": SETUP_TOKEN,
+      ...options.headers,
+    },
+  });
 
-function piBaseUrl() {
-  return (process.env.EXPO_PUBLIC_PI_SETUP_URL || DEFAULT_PI_URL).replace(
-    /\/+$/,
-    "",
-  );
-}
+  const responseText = await response.text();
 
-async function piRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const setupToken = process.env.EXPO_PUBLIC_PI_SETUP_TOKEN;
+  let data: any;
 
   try {
-    const response = await fetch(`${piBaseUrl()}${path}`, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        ...(setupToken ? { "X-Setup-Token": setupToken } : {}),
-        ...options.headers,
-      },
-    });
-    const responseText = await response.text();
-    let data: Record<string, unknown> = {};
-
-    if (responseText) {
-      try {
-        data = JSON.parse(responseText) as Record<string, unknown>;
-      } catch {
-        throw new Error("Raspberry Pi returned an invalid response.");
-      }
-    }
-
-    if (!response.ok) {
-      const message =
-        typeof data.message === "string"
-          ? data.message
-          : typeof data.error === "string"
-            ? data.error
-            : "Raspberry Pi request failed.";
-      throw new Error(message);
-    }
-
-    return data as T;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("Raspberry Pi did not respond. Check the setup hotspot.");
-    }
-
-    throw error;
-  } finally {
-    clearTimeout(timeout);
+    data = JSON.parse(responseText);
+  } catch {
+    data = { error: responseText };
   }
+
+  if (!response.ok) {
+    throw new Error(
+      `HTTP ${response.status}: ${
+        data.error || data.message || "Request failed"
+      }`,
+    );
+  }
+
+  return data;
 }
 
-export function checkPiStatus() {
-  return piRequest<PiStatus>("/health");
+export async function checkPiStatus() {
+  return piRequest("/health");
 }
 
-export function connectPiWifi(ssid: string, password: string) {
-  return piRequest<PiWifiConnection>("/connect", {
+export async function connectPiWifi(ssid: string, password: string) {
+  return piRequest("/connect", {
     method: "POST",
-    body: JSON.stringify({ ssid, password }),
+    body: JSON.stringify({
+      ssid,
+      password,
+    }),
   });
 }

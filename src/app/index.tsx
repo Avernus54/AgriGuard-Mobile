@@ -32,6 +32,27 @@ import { useRouter } from "expo-router";
 export default function OverviewScreen() {
   const notifiedSoilReadingIds = useRef(new Set<string>());
   const notifiedBirdActivityIds = useRef(new Set<string>());
+  const router = useRouter();
+  const [refreshing, setRefreshing] = useState(false);
+  const [overview, setOverview] = useState(fallbackOverview);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+
+  const refreshReadings = useCallback(async (showRefreshIndicator = true) => {
+    if (showRefreshIndicator) {
+      setRefreshing(true);
+    }
+
+    try {
+      setOverview(await loadFarmOverview());
+      setConnectionError(null);
+    } catch {
+      setConnectionError("Field data is currently unavailable.");
+    } finally {
+      if (showRefreshIndicator) {
+        setRefreshing(false);
+      }
+    }
+  }, []);
 
   // ===================================================
   // NOTIFICATION PERMISSION
@@ -54,7 +75,6 @@ export default function OverviewScreen() {
 
     setupNotifications();
   }, []);
-  const router = useRouter();
   // ===================================================
   // SUPABASE REALTIME SOIL MOISTURE
   // ===================================================
@@ -87,6 +107,11 @@ export default function OverviewScreen() {
           }
 
           notifiedSoilReadingIds.current.add(readingId);
+
+          // Realtime only delivers the changed row. Re-fetch the overview so
+          // every card (latest reading, node details, and activity state) is
+          // rendered from the same current database snapshot.
+          void refreshReadings(false);
 
           const deviceId = data.device_id;
 
@@ -150,7 +175,7 @@ export default function OverviewScreen() {
 
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [refreshReadings]);
 
   // ===================================================
   // SUPABASE REALTIME AI BIRD ACTIVITY
@@ -212,38 +237,6 @@ export default function OverviewScreen() {
   }, []);
 
   // ===================================================
-  // FARM DATA
-  // ===================================================
-
-  const [refreshing, setRefreshing] = useState(false);
-
-  const [overview, setOverview] = useState(fallbackOverview);
-
-  const [connectionError, setConnectionError] = useState<string | null>(null);
-
-  // ===================================================
-  // REFRESH READINGS
-  // ===================================================
-
-  const refreshReadings = useCallback(async (showRefreshIndicator = true) => {
-    if (showRefreshIndicator) {
-      setRefreshing(true);
-    }
-
-    try {
-      setOverview(await loadFarmOverview());
-
-      setConnectionError(null);
-    } catch {
-      setConnectionError("Field data is currently unavailable.");
-    } finally {
-      if (showRefreshIndicator) {
-        setRefreshing(false);
-      }
-    }
-  }, []);
-
-  // ===================================================
   // INITIAL DATA LOAD
   // ===================================================
 
@@ -268,6 +261,15 @@ export default function OverviewScreen() {
           event: "*",
           schema: "public",
           table: "device_status",
+        },
+        () => void refreshReadings(false),
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "lora_module_status",
         },
         () => void refreshReadings(false),
       )
@@ -300,8 +302,8 @@ export default function OverviewScreen() {
         overview.moistureTrend[0]
       : 0;
 
-  const connectedDeviceCount = overview.devices.filter(
-    (device) => device.status === "Online",
+  const connectedDeviceCount = overview.nodes.filter(
+    (node) => node.connectionStatus === "Online",
   ).length;
 
   // ===================================================
@@ -477,9 +479,13 @@ export default function OverviewScreen() {
             ))}
           </View>
 
-          {/* =========================================
-              STATUS CARDS
-          ========================================= */}
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>System modules</Text>
+
+            <Text style={styles.sectionSubtext}>
+              {overview.loraModule.active ? "LoRa active" : "LoRa inactive"}
+            </Text>
+          </View>
 
           <View style={styles.statusGrid}>
             {overview.devices.map((device) => (
@@ -576,18 +582,6 @@ function SoilNodeCard({ node }: { node: SoilNodeSummary }) {
     <View style={styles.nodeCard}>
       <View style={styles.nodeHeader}>
         <Text style={styles.nodeTitle}>{node.title}</Text>
-
-        <View style={styles.nodeOnline}>
-          <View
-            style={[styles.nodeOnlineDot, !isOnline && styles.nodeOfflineDot]}
-          />
-
-          <Text
-            style={[styles.nodeOnlineText, !isOnline && styles.nodeOfflineText]}
-          >
-            {node.connectionStatus.toUpperCase()}
-          </Text>
-        </View>
       </View>
 
       <Text style={styles.nodeLabel}>
@@ -611,16 +605,6 @@ function SoilNodeCard({ node }: { node: SoilNodeSummary }) {
             {node.moistureStatus}
           </Text>
         </View>
-      </View>
-
-      <View style={styles.nodeBatteryRow}>
-        <Text style={styles.batteryIcon}>🔋</Text>
-
-        <Text style={styles.batteryLabel}>Battery</Text>
-
-        <Text style={styles.batteryValue}>
-          {node.batteryLevel !== null ? `${node.batteryLevel}%` : "--"}
-        </Text>
       </View>
 
       <Text style={styles.nodeHeartbeatText}>
@@ -648,7 +632,7 @@ function StatusCard({
   detail: string;
   status: string;
 }) {
-  const isOnline = status === "Online";
+  const isActive = status === "Active";
 
   return (
     <View style={styles.statusCard}>
@@ -658,7 +642,7 @@ function StatusCard({
         </View>
 
         <View
-          style={[styles.connectedDot, !isOnline && styles.disconnectedDot]}
+          style={[styles.connectedDot, !isActive && styles.disconnectedDot]}
         />
       </View>
 
@@ -667,7 +651,7 @@ function StatusCard({
       <Text style={styles.statusDetail}>{detail}</Text>
 
       <Text
-        style={[styles.statusValue, !isOnline && styles.statusValueOffline]}
+        style={[styles.statusValue, !isActive && styles.statusValueOffline]}
       >
         {status}
       </Text>

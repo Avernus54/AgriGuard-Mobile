@@ -16,9 +16,13 @@ export type DeviceSummary = {
   id: string;
   title: string;
   detail: string;
-  status: string;
+  status: "Active" | "Inactive";
   icon: string;
-  batteryLevel?: number;
+};
+
+export type LoRaModuleState = {
+  active: boolean;
+  lastHeartbeatAt: string | null;
 };
 
 export type FarmOverview = {
@@ -28,6 +32,7 @@ export type FarmOverview = {
   signalRssi: number | null;
   moistureTrend: number[];
   devices: DeviceSummary[];
+  loraModule: LoRaModuleState;
   nodes: SoilNodeSummary[];
   hasLiveReadings: boolean;
 };
@@ -51,21 +56,15 @@ export type RepellentState = {
 
 // A node must check in at least once during this interval to be considered online.
 const NODE_HEARTBEAT_WINDOW_MS = 5 * 60 * 1000;
+const LORA_MODULE_ID = "lora_module";
 
 const fallbackDevices: DeviceSummary[] = [
   {
-    id: "node-01",
-    title: "Sensor node 01",
-    detail: "Awaiting reading",
-    status: "Standby",
+    id: LORA_MODULE_ID,
+    title: "LoRa module",
+    detail: "No recent LoRa heartbeat",
+    status: "Inactive",
     icon: "⌁",
-  },
-  {
-    id: "bird-repellent",
-    title: "Bird repellent",
-    detail: "Ready to use",
-    status: "Standby",
-    icon: "◒",
   },
 ];
 
@@ -78,6 +77,10 @@ export const fallbackOverview: FarmOverview = {
   signalRssi: null,
   moistureTrend: fallbackTrend,
   devices: fallbackDevices,
+  loraModule: {
+    active: false,
+    lastHeartbeatAt: null,
+  },
   hasLiveReadings: false,
   nodes: [
     {
@@ -150,16 +153,20 @@ function getConnectionStatus(lastSeenAt: string | null): "Online" | "Offline" {
     : "Offline";
 }
 
-function getNodeTitle(deviceId: string): string {
-  return deviceId;
+function getLoRaModuleState(
+  isEnabled: boolean,
+  lastHeartbeatAt: string | null,
+): LoRaModuleState {
+  return {
+    // A module is active only while it is enabled and still reporting. This
+    // prevents a stale database value from being shown as a running radio.
+    active: isEnabled && getConnectionStatus(lastHeartbeatAt) === "Online",
+    lastHeartbeatAt,
+  };
 }
 
-function getNodeStatusDetail(node: SoilNodeSummary): string {
-  if (node.connectionStatus === "Online") {
-    return "Heartbeat received";
-  }
-
-  return node.lastSeenAt ? "Heartbeat overdue" : "No heartbeat received";
+function getNodeTitle(deviceId: string): string {
+  return deviceId;
 }
 
 /**
@@ -167,7 +174,7 @@ function getNodeStatusDetail(node: SoilNodeSummary): string {
  * from Supabase.
  */
 export async function loadFarmOverview(): Promise<FarmOverview> {
-  const [soilResponse, deviceStatusResponse] = await Promise.all([
+  const [soilResponse, deviceStatusResponse, loraResponse] = await Promise.all([
     supabase
       .from("soil_moisture")
       .select("id, device_id, moisture_level, battery_level, ts")
@@ -177,6 +184,11 @@ export async function loadFarmOverview(): Promise<FarmOverview> {
       .from("device_status")
       .select("device_id, last_seen")
       .order("device_id", { ascending: true }),
+    supabase
+      .from("lora_module_status")
+      .select("is_active, last_heartbeat")
+      .eq("id", 1)
+      .maybeSingle(),
   ]);
 
   if (soilResponse.error) {
@@ -191,6 +203,16 @@ export async function loadFarmOverview(): Promise<FarmOverview> {
 
   const soilReadings = soilResponse.data ?? [];
   const deviceStatuses = deviceStatusResponse.data ?? [];
+  // Keep soil monitoring available until the LoRa migration is applied. The
+  // module card remains safely inactive if its status cannot be read.
+  if (loraResponse.error) {
+    console.warn("LORA MODULE STATUS UNAVAILABLE:", loraResponse.error.message);
+  }
+
+  const loraModule = getLoRaModuleState(
+    loraResponse.data?.is_active === true,
+    loraResponse.data?.last_heartbeat ?? null,
+  );
 
   // The query is newest first, so the first reading found for a device is its latest.
   const latestByDevice = new Map<string, (typeof soilReadings)[number]>();
@@ -207,16 +229,22 @@ export async function loadFarmOverview(): Promise<FarmOverview> {
 
   // Include every node which has sent a heartbeat, even if it has not sent a
   // soil reading yet. Soil-only devices are shown as offline until they report
-  // to device_status, rather than incorrectly appearing online.
+  // to device_status, rather than incorrectly appearing online. The LoRa
+  // receiver is displayed in its own module card, not as a soil sensor.
   const deviceIds = [
-    ...statusByDevice.keys(),
+    ...statusByDevice.keys().filter((deviceId) => deviceId !== LORA_MODULE_ID),
     ...Array.from(latestByDevice.keys()).filter(
-      (deviceId) => !statusByDevice.has(deviceId),
+      (deviceId) =>
+        deviceId !== LORA_MODULE_ID && !statusByDevice.has(deviceId),
     ),
   ];
 
   if (deviceIds.length === 0) {
-    return fallbackOverview;
+    return {
+      ...fallbackOverview,
+      loraModule,
+      devices: [createLoRaModuleCard(loraModule)],
+    };
   }
 
   const nodes = deviceIds.map((deviceId) => {
@@ -253,18 +281,27 @@ export async function loadFarmOverview(): Promise<FarmOverview> {
     lastRecordedAt: latest?.ts ?? null,
     signalRssi: null,
     moistureTrend: latest ? [Number(latest.moisture_level)] : fallbackTrend,
-    devices: nodes.map((node) => ({
-      id: node.deviceId,
-      title: node.title,
-      detail: getNodeStatusDetail(node),
-      status: node.connectionStatus,
-      icon: "⌁",
-    })),
+    devices: [createLoRaModuleCard(loraModule)],
+    loraModule,
     hasLiveReadings: nodes.some(
       (node) =>
         node.connectionStatus === "Online" && node.moisturePercent !== null,
     ),
     nodes,
+  };
+}
+
+function createLoRaModuleCard(loraModule: LoRaModuleState): DeviceSummary {
+  return {
+    id: LORA_MODULE_ID,
+    title: "LoRa module",
+    detail: loraModule.active
+      ? "LoRa link is running"
+      : loraModule.lastHeartbeatAt
+        ? "LoRa heartbeat overdue"
+        : "No recent LoRa heartbeat",
+    status: loraModule.active ? "Active" : "Inactive",
+    icon: "⌁",
   };
 }
 

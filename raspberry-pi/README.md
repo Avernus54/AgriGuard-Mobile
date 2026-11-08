@@ -55,3 +55,19 @@ nmcli device status
 The service deliberately never logs Wi-Fi passwords. If the Pi cannot join a
 network, the service log reports NetworkManager's reason without exposing the
 credential.
+
+## LoRa status reporting
+
+`main.py` reports the LoRa receiver's status to Supabase every minute while it
+is running. Configure these environment variables for the process that starts
+the program:
+
+```dotenv
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_KEY=your-server-only-service-role-key
+```
+
+Keep the service-role key on the Pi only; never add it to the mobile app's
+`.env` file. Restart the Pi program after updating it. The Overview screen
+will show the LoRa module as active after the next heartbeat (within one
+minute).
